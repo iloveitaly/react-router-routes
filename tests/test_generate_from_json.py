@@ -28,3 +28,5 @@ def test_generate_from_json(tmp_path: Path) -> None:
     # ensure path helper exists
     assert "def react_router_path" in content
     assert "def react_router_url" in content
+    # generated files should never emit __future__ imports
+    assert "__future__" not in content

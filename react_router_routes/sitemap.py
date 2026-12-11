@@ -1,7 +1,5 @@
 """Sitemap generation support for React Router routes."""
 
-from __future__ import annotations
-
 import asyncio
 import gzip as gzip_lib
 import importlib
