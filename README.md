@@ -23,6 +23,7 @@ It walks the returned route objects and produces a Python module containing:
 * Overloaded `react_router_path()` to build a relative path with validation + percent-encoding.
 * Overloaded `react_router_url()` to prepend a base URL (explicit argument or `BASE_URL` env var).
 * Optional `url_params` argument on both functions to append query string parameters.
+* A typed `SitemapConfig` class pre-bound to your routes for generating XML sitemaps.
 
 ## Installation
 
@@ -44,26 +45,36 @@ Your JS project must have `react-router` and a package manager with the `react-r
 
 ## CLI Usage
 
-The script entry point is named `react-router-routes` (see `pyproject.toml`).
+The script entry point is named `react-router-routes` (see `pyproject.toml`):
+
+```bash
+react-router-routes <output_file> [--directory <path> | --json-file <path>]
+```
+
+`<output_file>` is the path to write the generated Python routes module (created or overwritten, and formatted with `ruff` if available).
 
 Two ways to supply routes:
 
 1. Have the tool invoke `<package-manager> react-router routes --json` by providing a directory (auto-detects bun, pnpm, or npm):
 
 ```bash
-react-router-routes ./routes_typing.py --directory ./frontend
+react-router-routes app/generated/frontend_routes.py --directory ./frontend
 ```
 
-1. Provide an existing JSON file (output of `pnpm react-router routes --json`):
+2. Provide an existing JSON file (output of `pnpm react-router routes --json`):
 
 ```bash
-react-router-routes ./routes_typing.py --json-file tests/react-router.json
+react-router-routes app/generated/frontend_routes.py --json-file tests/react-router.json
 ```
 
 Then import the generated module in Python code:
 
 ```python
-from routes_typing import react_router_path, react_router_url, RoutePaths
+from app.generated.frontend_routes import (
+    RoutePaths,
+    react_router_path,
+    react_router_url,
+)
 
 # Basic path generation
 react_router_path("/users/:userId", {"user_id": 123})  # -> '/users/123'
@@ -87,9 +98,140 @@ react_router_url(
 ```
 
 
+## Sitemap Generation Support
+
+Generate XML sitemaps (`.xml` or `.xml.gz`) directly from your React Router routes using a Python config module and the `react-router-sitemap` CLI.
+
+Sitemap generation is intentionally stateless with no built-in caching or automatic regeneration—run the CLI on a schedule (e.g. via cron, a scheduled worker, or a build step) whenever you want to refresh your sitemap.
+
+### Default Route Behavior
+
+* **Static routes** (routes without `:param` or `*` segments) are **included** by default.
+* **Parameterized routes** (routes containing `:param`, `:param?`, or `*`) are **excluded** by default. To include them, register a param generator function that yields parameter dictionaries to substitute into the route.
+
+### Configuration
+
+Create a Python module (e.g. `sitemap_config.py`) using the generated `SitemapConfig` class from your routes module so route paths and param dictionaries get full static type checking:
+
+```python
+from collections.abc import Iterator
+
+from app.generated import frontend_routes
+from react_router_routes.sitemap import SitemapEntry
+
+sitemap = frontend_routes.SitemapConfig(
+    # Falls back to the BASE_URL environment variable if omitted.
+    base_url="https://example.com",
+    # Output path (can also be overridden via CLI --output).
+    output="public/sitemap.xml.gz",
+    # Enable gzip compression (also enabled automatically when output ends with .gz).
+    gzip=True,
+    # Optional sitemap metadata defaults
+    default_changefreq="weekly",
+    default_priority=0.5,
+    # Exclude routes by exact static path string (also accepts re.Pattern)
+    exclude=["/login", "/settings"],
+    # Exclude routes by regex pattern using raw string literals
+    exclude_regex=[
+        r"^/admin(/|$)",
+        r"^/internal/",
+    ],
+    # Explicit includes always override excludes
+    include=["/admin/status"],
+    include_regex=[
+        r"^/internal/docs/",
+    ],
+)
+
+
+# Register a param generator for a parameterized route.
+# Both the route pattern string ("/users/:userId") and the yielded TypedDict
+# are type-checked by pyright/mypy—typos in the route path or param keys fail type checking.
+@sitemap.params("/users/:userId")
+def user_profile_params() -> Iterator[frontend_routes.UsersUserIdParams]:
+    for user in get_public_users():
+        yield {"user_id": str(user.id)}
+
+
+# Yield SitemapEntry for per-URL metadata (lastmod, changefreq, priority, url_params).
+@sitemap.params("/blog/:slug")
+def blog_post_params() -> Iterator[SitemapEntry[frontend_routes.BlogSlugParams]]:
+    for post in get_published_posts():
+        yield SitemapEntry(
+            params={"slug": post.slug},
+            lastmod=post.updated_at,  # datetime, date, or ISO 8601 string
+            changefreq="monthly",
+            priority=0.8,
+        )
+
+
+# Splat routes use the "splat" param key, matching react_router_path/react_router_url.
+@sitemap.params("/docs/*")
+def docs_params() -> Iterator[frontend_routes.DocsSplatParams]:
+    for doc_path in list_doc_paths():
+        yield {"splat": doc_path}
+```
+
+Param generators can also be async generators (`async def ... -> AsyncIterator[...]`), return lists/iterables, or be passed declaratively on `SitemapConfig` via `param_generators={"/users/:userId": user_profile_params}` (which is also type-checked).
+
+If you aren't using a generated routes module, you can import `SitemapConfig` directly from `react_router_routes.sitemap` and supply `routes`, `directory`, or `json_file` (or pass `--directory` / `--json-file` on the CLI).
+
+### Include / Exclude Precedence
+
+Filtering is evaluated in this order for every candidate route/URL:
+
+1. If any rule in `include` or `include_regex` matches, the URL is **included** (overrides `exclude` / `exclude_regex`).
+2. Otherwise, if any rule in `exclude` or `exclude_regex` matches, the URL is **excluded**.
+3. Otherwise, static routes are **included**, and parameterized routes are **included** only if a param generator is registered for them.
+
+### CLI Usage
+
+Run the `react-router-sitemap` CLI pointing at your config file (or `module.path:attribute` reference):
+
+```bash
+# Uses output, base_url, and gzip settings from sitemap_config.py
+react-router-sitemap --config ./sitemap_config.py
+
+# Target a specific config object (or zero-arg factory function) by module path
+react-router-sitemap --config app.sitemap:sitemap
+
+# Override output path, base URL, or gzip compression from the CLI
+react-router-sitemap \
+  --config ./sitemap_config.py \
+  --output ./public/sitemap.xml.gz \
+  --base-url https://example.com \
+  --gzip
+
+# Generate directly from a React Router project or JSON file without a generated routes module
+react-router-sitemap --directory ./frontend --base-url https://example.com --output ./public/sitemap.xml
+react-router-sitemap --json-file ./tests/react-router.json --base-url https://example.com --output ./public/sitemap.xml
+```
+
+### Programmatic Usage
+
+You can also invoke generation directly from Python (for example, inside an existing cron task or management command):
+
+```python
+from sitemap_config import sitemap
+
+# Writes to sitemap.output and returns the generated Path
+output_path = sitemap.generate()
+
+# Or render the XML string/bytes directly without writing to disk
+xml_content = sitemap.render()
+gz_bytes = sitemap.render_bytes(gzip=True)
+```
+
+### Example Cron Setup
+
+```cron
+# Regenerate compressed sitemap daily at 3:00 AM
+0 3 * * * BASE_URL=https://example.com /path/to/.venv/bin/react-router-sitemap --config /app/sitemap_config.py
+```
+
 ## Environment Variables
 
-* `BASE_URL` (optional) – If set and you omit `base_url` when calling `react_router_url`, this value is prepended. If missing the function returns the path and logs a warning.
+* `BASE_URL` (optional) – If set and you omit `base_url` when calling `react_router_url` or generating a sitemap, this value is prepended. For `react_router_url`, if missing the function returns the path and logs a warning; for sitemap generation, `base_url` is required.
 * `LOG_LEVEL` (optional) – Standard Python logging level (INFO, DEBUG, etc.).
 
 ## [MIT License](LICENSE)

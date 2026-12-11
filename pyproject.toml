@@ -32,6 +32,7 @@ urls = { "Repository" = "https://github.com/iloveitaly/react-router-routes" }
 # additional packaging information: https://packaging.python.org/en/latest/specifications/core-metadata/#license
 [project.scripts]
 react-router-routes = "react_router_routes:main"
+react-router-sitemap = "react_router_routes.sitemap:main"
 
 
 [build-system]
