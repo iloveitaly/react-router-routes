@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.0](https://github.com/iloveitaly/react-router-routes/compare/v0.5.1...v0.6.0) (2026-12-11)
+
+
+### Features
+
+* add typed XML sitemap generation and CLI ([3b34905](https://github.com/iloveitaly/react-router-routes/commit/3b3490551f9b9d2a0da5e85461772207258d9ff9))
+
+
+### Bug Fixes
+
+* drop __future__ annotations import ([e515189](https://github.com/iloveitaly/react-router-routes/commit/e5151896d17fd5b3d87e8f3160b3061e95e73046))
+
+
+### Documentation
+
+* add coding and workflow instructions ([7538458](https://github.com/iloveitaly/react-router-routes/commit/75384588f1dc424e4ae580176c8acf21dc95f210))
+
 ## [0.5.1](https://github.com/iloveitaly/react-router-routes/compare/v0.5.0...v0.5.1) (2026-11-05)
 
 
