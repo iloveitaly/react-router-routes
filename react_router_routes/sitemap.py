@@ -5,9 +5,11 @@ import gzip as gzip_lib
 import importlib
 import importlib.util
 import inspect
+import logging
 import os
 import re
 import sys
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -28,6 +30,8 @@ from .generate import (
 )
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+logger = logging.getLogger("react_router_routes.sitemap")
 
 type ChangeFreq = Literal[
     "always",
@@ -420,6 +424,7 @@ class SitemapConfig:
             if self._include_rules.is_empty and self._exclude_rules.matches(pattern):
                 continue
 
+            route_entry_count = 0
             for item in _materialize_generator_items(generator):
                 if isinstance(item, SitemapEntry):
                     params_mapping = item.params
@@ -470,6 +475,13 @@ class SitemapConfig:
                         priority=priority,
                     )
                 )
+                route_entry_count += 1
+
+            logger.debug(
+                "expanded sitemap route %s (%d urls)",
+                pattern,
+                route_entry_count,
+            )
 
         return entries
 
@@ -528,15 +540,27 @@ class SitemapConfig:
         if effective_gzip is None:
             effective_gzip = output_path.suffix.lower() == ".gz"
 
-        content = self.render_bytes(
+        start = time.perf_counter()
+        entries = self.collect_entries(
             base_url=base_url,
-            gzip=effective_gzip,
             directory=directory,
             json_file=json_file,
         )
+        xml_bytes = render_sitemap_xml(entries).encode("utf-8")
+        content = gzip_lib.compress(xml_bytes) if effective_gzip else xml_bytes
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(content)
+
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        logger.info(
+            "generated sitemap %s (%d urls, %d bytes, gzip=%s, %.1fms)",
+            output_path,
+            len(entries),
+            len(content),
+            effective_gzip,
+            elapsed_ms,
+        )
         return output_path
 
 

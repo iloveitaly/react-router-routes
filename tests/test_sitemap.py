@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import importlib.util
 import json
+import logging
 import re
 import subprocess
 import sys
@@ -734,3 +735,35 @@ second = SitemapConfig(routes=["/"], base_url="https://example.com")
     # Missing config file
     with pytest.raises(FileNotFoundError):
         load_sitemap_config(str(tmp_path / "does_not_exist.py"))
+
+
+def test_sitemap_generation_logging(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    sitemap = SitemapConfig(
+        routes=["/", "/blog/:slug"],
+        base_url="https://example.com",
+    )
+
+    @sitemap.params("/blog/:slug")
+    def blog_posts() -> list[dict[str, str]]:
+        return [{"slug": "first"}, {"slug": "second"}]
+
+    output = tmp_path / "sitemap.xml.gz"
+    with caplog.at_level(logging.DEBUG, logger="react_router_routes.sitemap"):
+        sitemap.generate(output=output)
+
+    debug_messages = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG
+    ]
+    info_messages = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.INFO
+    ]
+
+    assert any(
+        "expanded sitemap route /blog/:slug (2 urls)" in m for m in debug_messages
+    )
+    assert any(
+        f"generated sitemap {output} (3 urls," in m and "gzip=True" in m
+        for m in info_messages
+    )
