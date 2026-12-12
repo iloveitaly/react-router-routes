@@ -18,16 +18,14 @@ from typing import Any, Literal, cast, get_args
 from urllib.parse import quote, urlencode
 
 import typer
-from structlog_config import configure_logger
 
 from .generate import (
     camel_to_snake,
+    configure_cli_logging,
     load_route_patterns,
     parse_params,
     version_callback,
 )
-
-log = configure_logger()
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 
@@ -699,10 +697,7 @@ def generate_sitemap_cli(
     ),
 ) -> None:
     """Generate an XML sitemap from React Router routes."""
-    if verbose:
-        os.environ["LOG_LEVEL"] = "DEBUG"
-        global log
-        log = configure_logger()
+    configure_cli_logging(verbose=verbose)
 
     try:
         if config is not None:

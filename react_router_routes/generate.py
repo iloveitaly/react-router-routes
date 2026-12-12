@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import subprocess
@@ -6,11 +7,20 @@ from pathlib import Path
 
 import typer
 from jinja2 import Environment
-from structlog_config import configure_logger
 
 from .version import __version__
 
-log = configure_logger()
+logger = logging.getLogger("react_router_routes")
+
+
+def configure_cli_logging(*, verbose: bool = False) -> None:
+    """Configure stdlib logging for CLI commands."""
+    level_name = "DEBUG" if verbose else os.environ.get("LOG_LEVEL")
+    if not level_name:
+        return
+    level = getattr(logging, level_name.upper(), logging.INFO)
+    logging.basicConfig(level=level, format="%(levelname)s %(name)s: %(message)s")
+    logger.setLevel(level)
 
 
 def version_callback(value: bool):
@@ -429,7 +439,7 @@ def load_route_patterns(
     else:
         if directory is None:
             directory = Path.cwd()
-            log.info("using default directory", directory=directory)
+            logger.info("using default directory: %s", directory)
 
         # Detect and use appropriate package manager
         package_manager = detect_package_manager(directory)
@@ -445,13 +455,13 @@ def load_route_patterns(
 
         if result.returncode != 0:
             command = _command_to_string(result.args)
-            log.debug(
-                "react-router command failed",
-                package_manager=package_manager,
-                command=command,
-                exit_code=result.returncode,
-                stdout=result.stdout or "",
-                stderr=result.stderr or "",
+            logger.debug(
+                "react-router command failed: package_manager=%s command=%s exit_code=%s stdout=%s stderr=%s",
+                package_manager,
+                command,
+                result.returncode,
+                result.stdout or "",
+                result.stderr or "",
             )
             typer.echo(f"Error running react-router with {package_manager}")
             raise typer.Exit(1)
@@ -516,10 +526,7 @@ def generate_route_types(
     You must supply either --json-file or --directory. If both are supplied, --json-file wins.
     """
 
-    if verbose:
-        os.environ["LOG_LEVEL"] = "DEBUG"
-        global log
-        log = configure_logger()
+    configure_cli_logging(verbose=verbose)
 
     patterns = load_route_patterns(directory=directory, json_file=json_file)
     content = render_routes_module(patterns)
